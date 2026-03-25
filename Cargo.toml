@@ -1,0 +1,25 @@
+[workspace]
+members = [
+  "lib/paramparser"
+]
+
+[package]
+name = "auf"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+anyhow = ["dep:anyhow"]
+
+[dependencies]
+anyhow = { version = "1", features = ["backtrace"], optional = true }
+paramparser = { path = "lib/paramparser", version = "0.1" }
+
+[profile.release-compressed]
+inherits = "release"
+lto = true
+strip = true
+opt-level = "s"
+panic = "abort"
+codegen-units = 1
+
