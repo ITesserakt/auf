@@ -1,5 +1,15 @@
 use std::{
-    borrow::Cow, env, ffi::{OsStr, OsString}, fs::File, io::{Read, Seek, Write}, net::{IpAddr, Ipv4Addr, TcpListener, TcpStream}, path::{Path, PathBuf}, process::{Command, Stdio}, str::FromStr, sync::LazyLock, time::Duration,
+    borrow::Cow,
+    env,
+    ffi::{OsStr, OsString},
+    fs::File,
+    io::{Read, Seek, Write},
+    net::{IpAddr, Ipv4Addr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    str::FromStr,
+    sync::LazyLock,
+    time::Duration,
 };
 
 use paramparser::{ArgMatch, ParamParser};
@@ -271,29 +281,49 @@ fn prepare_sources(args: &CliArgs) -> Result<PathBuf> {
     Ok(PathBuf::from(archive_path))
 }
 
-fn handle_clients(archive: &mut File, socket: TcpListener, continuous: bool) -> Result<()> {
+fn handle_clients(
+    archive: &mut File,
+    archive_name: Option<&OsStr>,
+    socket: TcpListener,
+    continuous: bool,
+) -> Result<()> {
     if !continuous {
         let (mut stream, addr) = socket.accept()?;
         eprintln!("Connected new client at {}", addr);
-        transfer_archive(archive, &mut stream)?;
+        transfer_archive(archive, archive_name, &mut stream)?;
     } else {
         for result in socket.incoming() {
             let mut stream = result?;
-            eprintln!("Connected new client at {}", stream.peer_addr()?);
-            transfer_archive(archive, &mut stream)?;
+            let address = stream.peer_addr()?;
+            eprintln!("Connected new client at {address}");
+            if let Err(e) = transfer_archive(archive, archive_name, &mut stream) {
+                eprintln!("\tFrom client {address}: {e}");
+            }
         }
     }
     Ok(())
 }
 
-fn transfer_archive(archive: &mut File, socket: &mut TcpStream) -> Result<()> {
+fn transfer_archive(
+    archive: &mut File,
+    archive_name: Option<&OsStr>,
+    socket: &mut TcpStream,
+) -> std::io::Result<()> {
     archive.rewind()?;
     socket.set_write_timeout(Some(Duration::from_secs(30)))?;
     socket.read(&mut [0; 8 * 1024])?;
 
     let archive_size = archive.metadata()?.len();
 
-    writeln!(socket, "{} {} \n", HTTP_HEADER, archive_size)?;
+    writeln!(socket, "{HTTP_HEADER} {archive_size}")?;
+    if let Some(name) = archive_name {
+        writeln!(
+            socket,
+            "Content-Disposition: attachment; filename=\"{}\"",
+            name.display()
+        )?;
+    }
+    writeln!(socket)?;
     std::io::copy(archive, socket)?;
     Ok(())
 }
@@ -320,9 +350,10 @@ fn main() -> Result<()> {
         "Your shared file is hosted on http://{}:{}",
         cli_args.ip, cli_args.port,
     );
+    let archive_name = archive_path.file_name().map(|it| it.to_os_string());
     let mut archive = File::open(archive_path)?;
 
-    handle_clients(&mut archive, socket, true)?;
+    handle_clients(&mut archive, archive_name.as_deref(), socket, true)?;
 
     Ok(())
 }
