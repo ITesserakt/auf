@@ -368,7 +368,7 @@ mod tests {
         assert_eq!(iter.next().as_deref(), Some("archiveSuffix = tar.gz"));
         assert_eq!(
             iter.next().as_deref(),
-            Some("tar -czf $(archiveName) $(archiveSources)")
+            Some("tar -czf $(archiveName).$(archiveSuffix) $(archiveSources)")
         );
         assert_eq!(iter.next(), None);
     }
