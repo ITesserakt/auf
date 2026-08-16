@@ -1,15 +1,5 @@
 use std::{
-    borrow::Cow,
-    env,
-    ffi::{OsStr, OsString},
-    fs::File,
-    io::{Read, Seek, Write},
-    net::{IpAddr, Ipv4Addr, TcpListener, TcpStream},
-    path::{Path, PathBuf},
-    process::Command,
-    str::FromStr,
-    sync::LazyLock,
-    time::Duration,
+    borrow::Cow, env, ffi::{OsStr, OsString}, fs::File, io::{Read, Seek, Write}, net::{IpAddr, Ipv4Addr, TcpListener, TcpStream}, path::{Path, PathBuf}, process::{Command, Stdio}, str::FromStr, sync::LazyLock, time::Duration,
 };
 
 use paramparser::{ArgMatch, ParamParser};
@@ -87,8 +77,8 @@ static DEFAULT_CONFIG_PATH: LazyLock<String> = LazyLock::new(|| {
     let home_location = home_var.as_deref().unwrap_or(OsStr::new("/root"));
     format!("{}/.config/auf.conf", home_location.display())
 });
-static DEFAULT_CONFIG_CONTENT: &'static str = r#"archiveSuffix = .tar.gz
-tar -czf $(archiveName) $(archiveSources)
+static DEFAULT_CONFIG_CONTENT: &'static str = r#"archiveSuffix = tar.gz
+tar -czf $(archiveName).$(archiveSuffix) $(archiveSources)
 "#;
 
 static HELP_MESSAGE_CONTENT: &'static str = r#"usage: auf [option...] <file>
@@ -128,22 +118,26 @@ impl CliArgs {
 
     fn parse_from_args(parser: &mut ParamParser) -> Result<Self> {
         let ip = parser
-            .get_param(ArgMatch::either("i", "ip"))
-            .map_or(Ok(Ipv4Addr::new(127, 0, 0, 1).into()), |it| it.parse())?;
+            .parse_param(ArgMatch::either("i", "ip"))
+            .unwrap_or(Ok(Ipv4Addr::new(127, 0, 0, 1).into()))?;
         let port = parser
-            .get_param(ArgMatch::either("p", "port"))
-            .map_or(Ok(8080), |it| it.parse())?;
-        let config_path = parser
-            .get_param(ArgMatch::either("c", "config"))
-            .map_or(Cow::Borrowed(Path::new(&*DEFAULT_CONFIG_PATH)), |it| {
-                Cow::Owned(PathBuf::from(it))
-            })
-            .canonicalize()?;
+            .parse_param(ArgMatch::either("p", "port"))
+            .unwrap_or(Ok(8080))?;
+        let config_path = match parser.parse_param::<PathBuf>(ArgMatch::either("c", "config")) {
+            Some(Ok(path)) if path.exists() => path.canonicalize()?,
+            Some(Ok(_)) => bail!("Config file does not exists"),
+            None if Path::new(&*DEFAULT_CONFIG_PATH).exists() => {
+                PathBuf::from(&*DEFAULT_CONFIG_PATH)
+            }
+            None => {
+                std::fs::write(&*DEFAULT_CONFIG_PATH, DEFAULT_CONFIG_CONTENT)?;
+                PathBuf::from(&*DEFAULT_CONFIG_PATH)
+            }
+        };
         let mut queue = parser.as_queue();
-        let sources = if let Some(value) = queue.pop() {
-            value.parse()?
-        } else {
-            bail!("You have to specify directory/file for sharing")
+        let sources = match queue.pop_parse() {
+            Some(Ok(value)) => value,
+            None => bail!("You have to specify directory/file for sharing"),
         };
 
         Ok(CliArgs {
@@ -156,7 +150,7 @@ impl CliArgs {
 }
 
 impl Config {
-    fn line_iterator(contents: &str) -> impl Iterator<Item = Cow<str>> {
+    fn line_iterator(contents: &str) -> impl Iterator<Item = Cow<'_, str>> {
         let mut rest = contents;
         std::iter::from_fn(move || {
             let mut line = String::new();
@@ -213,6 +207,8 @@ impl Config {
 
         let status = Command::new(archiver_program)
             .args(archiver_args)
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
             .status()?;
         if !status.success() {
             bail!("Archiver program is failed to process sources: {}", status)
@@ -239,7 +235,7 @@ impl FromStr for Config {
         }
 
         Ok(Self {
-            archive_suffix: archive_suffix.map_or(".tar.gz".into(), |it| it.into()),
+            archive_suffix: archive_suffix.map_or("tar.gz".into(), |it| it.into()),
             archiver_rule: archiver_rule.ok_or(anyhow!(
                 "No rule to archive sources is specified. Consider adding one or regenerating default config using `--write-conf`"
             ))?,
@@ -253,10 +249,9 @@ fn write_default_config(parser: &mut ParamParser) -> Result<PathBuf> {
             .get_param(ArgMatch::long("write-conf"))
             .unwrap_or(&DEFAULT_CONFIG_PATH),
     );
-    let config_path = config_path.canonicalize()?;
-    let mut file = File::create(&config_path)?;
+    let mut file = File::create(config_path)?;
     file.write_all(DEFAULT_CONFIG_CONTENT.as_bytes())?;
-    Ok(config_path)
+    Ok(config_path.to_path_buf())
 }
 
 fn prepare_sources(args: &CliArgs) -> Result<PathBuf> {
@@ -271,6 +266,7 @@ fn prepare_sources(args: &CliArgs) -> Result<PathBuf> {
 
     eprintln!("Compressing directory into archive...");
     config.archive_directory(&archive_path, &args.sources)?;
+    archive_path.push('.');
     archive_path.push_str(&config.archive_suffix);
     Ok(PathBuf::from(archive_path))
 }

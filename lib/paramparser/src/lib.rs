@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, env::args};
+use std::{collections::VecDeque, env::args, str::FromStr};
 
 #[derive(Debug, Clone, Copy)]
 enum ArgType {
@@ -37,6 +37,10 @@ impl<'a> ParamQueue<'a> {
 
     pub fn pop(&mut self) -> Option<&str> {
         self.params.pop_front()
+    }
+
+    pub fn pop_parse<T: FromStr>(&mut self) -> Option<Result<T, T::Err>> {
+        Some(self.pop()?.parse())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -130,7 +134,15 @@ impl ParamParser {
         None
     }
 
-    pub fn as_queue(&mut self) -> ParamQueue {
+    #[inline]
+    pub fn parse_param<'a, T>(&mut self, arg_match: ArgMatch<'a>) -> Option<Result<T, T::Err>>
+    where
+        T: FromStr,
+    {
+        Some(self.get_param(arg_match)?.parse())
+    }
+
+    pub fn as_queue(&mut self) -> ParamQueue<'_> {
         let mut queue = ParamQueue::new();
         let mut is_user_space = false;
 
@@ -154,7 +166,7 @@ impl ParamParser {
         queue
     }
 
-    pub fn as_pending_queue(&self) -> ParamQueue {
+    pub fn as_pending_queue(&self) -> ParamQueue<'_> {
         let mut queue = ParamQueue::new();
 
         for (arg, ty) in &self.args {

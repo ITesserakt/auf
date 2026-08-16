@@ -15,24 +15,24 @@ struct EverythingYouNeedFromCli {
 fn main() -> ExitCode {
     let mut parser = ParamParser::new();
 
-    let port = if let Some(value) = parser.get_param(ArgMatch::either("p", "port")) {
-        value.parse().unwrap()
-    } else {
-        8080
+    let port = match parser.parse_param(ArgMatch::either("p", "port")) {
+        Some(Ok(value)) => value,
+        _ => 8080,
     };
-    let ip = if let Some(value) = parser.get_param(ArgMatch::either("i", "ip")) {
-        value.to_string()
-    } else {
-        "127.0.0.1".to_string()
+    let ip = match parser.get_param(ArgMatch::either("i", "ip")) {
+        Some(value) => value.to_string(),
+        _ => "127.0.0.1".to_string(),
     };
+
     let is_parameter_passed = parser.is_passed(ArgMatch::either("opt", "option"));
 
     let mut queue = parser.as_queue();
-    let file_name = if let Some(value) = queue.pop() {
-        value.parse().unwrap()
-    } else {
-        eprintln!("Not passed <file> parameter");
-        return ExitCode::FAILURE;
+    let file_name = match queue.pop_parse() {
+        Some(Ok(value)) => value,
+        _ => {
+            eprintln!("Not passed <file> parameter");
+            return ExitCode::FAILURE;
+        }
     };
     let optional_parameter = queue.pop().map(|it| it.to_string());
 
