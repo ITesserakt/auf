@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn test_line_iterator() {
         let mut iter = Config::line_iterator(DEFAULT_CONFIG_CONTENT);
-        assert_eq!(iter.next().as_deref(), Some("archiveSuffix = .tar.gz"));
+        assert_eq!(iter.next().as_deref(), Some("archiveSuffix = tar.gz"));
         assert_eq!(
             iter.next().as_deref(),
             Some("tar -czf $(archiveName) $(archiveSources)")
